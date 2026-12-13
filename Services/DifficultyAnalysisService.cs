@@ -48,10 +48,26 @@ public sealed class DifficultyAnalysisService
                 })
                 .ToList();
 
-            if (matching.Count == 0 || matching.Count >= beatmaps.Count)
+            if (matching.Count == 0)
                 continue;
 
-            foreach (var beatmap in matching)
+            // Never leave a beatmapset without a difficulty. If every difficulty
+            // matches the filters, keep the highest-starred one and offer the
+            // remaining difficulties as deletion candidates.
+            var candidatesToDelete = matching;
+            if (matching.Count >= beatmaps.Count)
+            {
+                var keep = matching
+                    .OrderByDescending(beatmap => GetDouble(beatmap, "StarRating"))
+                    .ThenByDescending(beatmap => GetString(beatmap, "DifficultyName"))
+                    .First();
+
+                candidatesToDelete = matching
+                    .Where(beatmap => GetGuid(beatmap, "ID") != GetGuid(keep, "ID"))
+                    .ToList();
+            }
+
+            foreach (var beatmap in candidatesToDelete)
             {
                 var metadata = beatmap.DynamicApi.Get<IRealmObjectBase>("Metadata");
                 if (metadata == null)

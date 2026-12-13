@@ -5,26 +5,47 @@ namespace LazerDifficultyCleaner.GUI;
 public sealed class FileReferences
 {
     public HashSet<string> Audio { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> AudioBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Backgrounds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> BackgroundBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Videos { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> VideoBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Storyboards { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> StoryboardBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Hitsounds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> HitsoundBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> AnimationPrefixes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public HashSet<string> Referenced { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> ReferencedBasenames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool ContainsAudio(string filename) => Contains(Audio, filename);
+    public void AddAudio(string value) => Add(Audio, AudioBasenames, value);
 
-    public bool ContainsBackground(string filename) => Contains(Backgrounds, filename);
+    public void AddBackground(string value) => Add(Backgrounds, BackgroundBasenames, value);
 
-    public bool ContainsVideo(string filename) => Contains(Videos, filename);
+    public void AddVideo(string value) => Add(Videos, VideoBasenames, value);
+
+    public void AddStoryboard(string value) => Add(Storyboards, StoryboardBasenames, value);
+
+    public void AddHitsound(string value) => Add(Hitsounds, HitsoundBasenames, value);
+
+    public bool ContainsAudio(string filename) => Contains(Audio, AudioBasenames, filename);
+
+    public bool ContainsBackground(string filename) =>
+        Contains(Backgrounds, BackgroundBasenames, filename);
+
+    public bool ContainsVideo(string filename) => Contains(Videos, VideoBasenames, filename);
 
     public bool ContainsStoryboard(string filename) =>
-        Contains(Storyboards, filename) || IsAnimationFrame(filename);
+        Contains(Storyboards, StoryboardBasenames, filename) || IsAnimationFrame(filename);
 
-    public bool ContainsHitsound(string filename) => Contains(Hitsounds, filename);
+    public bool ContainsHitsound(string filename) =>
+        Contains(Hitsounds, HitsoundBasenames, filename);
 
-    public bool ContainsReferenced(string filename) => Contains(Referenced, filename);
+    public bool ContainsReferenced(string filename) =>
+        Contains(Referenced, ReferencedBasenames, filename);
+
+    public void AddReferenced(string? value) => Add(Referenced, ReferencedBasenames, value);
 
     public void AddAnimationPrefix(string filename)
     {
@@ -58,7 +79,11 @@ public sealed class FileReferences
         return frameNumber.Length > 0 && frameNumber.All(char.IsDigit);
     }
 
-    private static bool Contains(HashSet<string> values, string filename)
+    private static bool Contains(
+        HashSet<string> values,
+        HashSet<string>? basenames,
+        string filename
+    )
     {
         var normalized = FileClassifier.Normalize(filename);
 
@@ -66,10 +91,21 @@ public sealed class FileReferences
             return true;
 
         var basename = Path.GetFileName(normalized);
+        return !string.IsNullOrWhiteSpace(basename) && (basenames?.Contains(basename) == true);
+    }
 
-        return !string.IsNullOrWhiteSpace(basename)
-            && values.Any(value =>
-                string.Equals(Path.GetFileName(value), basename, StringComparison.OrdinalIgnoreCase)
-            );
+    private static void Add(HashSet<string> values, HashSet<string> basenames, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+
+        var normalized = FileClassifier.Normalize(value);
+        if (string.IsNullOrWhiteSpace(normalized))
+            return;
+
+        values.Add(normalized);
+        var basename = Path.GetFileName(normalized);
+        if (!string.IsNullOrWhiteSpace(basename))
+            basenames.Add(basename);
     }
 }

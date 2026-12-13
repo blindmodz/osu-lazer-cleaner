@@ -38,9 +38,34 @@ public sealed record FileClassification(
     bool SafeToDelete
 );
 
+public sealed class FileClassificationHints
+{
+    private readonly HashSet<string> probableBackgrounds;
+
+    internal FileClassificationHints(IEnumerable<string> probableBackgrounds)
+    {
+        this.probableBackgrounds = new(
+            probableBackgrounds.Select(FileClassifier.Normalize),
+            StringComparer.OrdinalIgnoreCase
+        );
+    }
+
+    internal bool IsProbableBackground(string filename) =>
+        probableBackgrounds.Contains(FileClassifier.Normalize(filename));
+}
+
 public static class FileClassifier
 {
     public static FileClassification Classify(string filename, FileReferences references)
+    {
+        return Classify(filename, references, EmptyHints);
+    }
+
+    public static FileClassification Classify(
+        string filename,
+        FileReferences references,
+        FileClassificationHints hints
+    )
     {
         var normalized = Normalize(filename);
         var extension = Path.GetExtension(filename).ToLowerInvariant();
@@ -135,7 +160,16 @@ public static class FileClassifier
                 false
             );
 
-        if (IsLeftoverFile(baseName, extension))
+        if (hints.IsProbableBackground(filename))
+            return new(
+                FileKind.Background,
+                FileUsageKind.Background,
+                "Probable background by set pattern",
+                false,
+                false
+            );
+
+        if (IsLeftover(baseName, extension))
             return new(
                 FileKind.Leftover,
                 FileUsageKind.Leftover,
@@ -312,7 +346,114 @@ public static class FileClassifier
             || filename.StartsWith("hit_", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsLeftoverFile(string filename, string extension) =>
+    public static FileClassificationHints CreateHints(
+        IEnumerable<string> filenames,
+        FileReferences references
+    )
+    {
+        var imageFiles = filenames
+            .Where(name => IsImage(name) && !references.ContainsAudio(name))
+            .Where(name => !LooksLikeSkinElement(Path.GetFileName(name)))
+            .ToList();
+
+        var probable = imageFiles
+            .Where(name => LooksLikeBackgroundFile(Path.GetFileName(name), Path.GetExtension(name)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (
+            var group in imageFiles
+                .Select(name => (Name: name, Prefix: GetNumberedSeriesPrefix(name)))
+                .Where(item => item.Prefix is not null)
+                .GroupBy(item => item.Prefix!, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() >= 2)
+        )
+        {
+            foreach (var item in group)
+                probable.Add(item.Name);
+        }
+
+        var numberedImages = imageFiles.Where(IsNumberedImage).ToList();
+        if (numberedImages.Count >= 2)
+        {
+            foreach (var image in numberedImages)
+                probable.Add(image);
+        }
+
+        return new FileClassificationHints(probable);
+    }
+
+    private static readonly FileClassificationHints EmptyHints = new(Array.Empty<string>());
+
+    private static bool LooksLikeBackgroundFile(string filename, string extension)
+    {
+        if (extension is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"))
+            return false;
+
+        var stem = Path.GetFileNameWithoutExtension(filename).Trim();
+        if (
+            stem.Equals("bg", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("background", StringComparison.OrdinalIgnoreCase)
+        )
+            return true;
+
+        if (IsBackgroundPrefix(stem, "bg") || IsBackgroundPrefix(stem, "background"))
+            return true;
+
+        var normalized = stem.Replace('_', ' ').Replace('-', ' ').Trim();
+        var tokens = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return tokens.Any(token =>
+            token.Equals("bg", StringComparison.OrdinalIgnoreCase)
+            || token.Equals("background", StringComparison.OrdinalIgnoreCase)
+            || IsBackgroundPrefix(token, "bg")
+            || IsBackgroundPrefix(token, "background")
+        );
+    }
+
+    private static bool IsImage(string filename) =>
+        Path.GetExtension(filename).ToLowerInvariant()
+            is ".png"
+                or ".jpg"
+                or ".jpeg"
+                or ".bmp"
+                or ".gif";
+
+    private static string? GetNumberedSeriesPrefix(string filename)
+    {
+        var stem = Path.GetFileNameWithoutExtension(filename).Trim();
+        var end = stem.Length;
+        while (end > 0 && char.IsDigit(stem[end - 1]))
+            end--;
+
+        if (end == stem.Length || end == 0)
+            return null;
+
+        var prefix = stem[..end].TrimEnd(' ', '_', '-');
+        return prefix.Length == 0 ? null : Normalize(prefix);
+    }
+
+    private static bool IsNumberedImage(string filename)
+    {
+        var stem = Path.GetFileNameWithoutExtension(filename).Trim();
+        return stem.Length > 0 && stem.All(char.IsDigit);
+    }
+
+    private static bool IsBackgroundPrefix(string value, string prefix)
+    {
+        if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var suffix = value[prefix.Length..].Trim(' ', '_', '-');
+        return suffix.Length == 0 || suffix.All(char.IsDigit);
+    }
+
+    public static bool IsLeftover(string filename)
+    {
+        var baseName = Path.GetFileName(filename);
+        var extension = Path.GetExtension(filename).ToLowerInvariant();
+        return IsLeftover(baseName, extension);
+    }
+
+    private static bool IsLeftover(string filename, string extension) =>
         filename.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase)
         || filename.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
         || filename.Equals(".ds_store", StringComparison.OrdinalIgnoreCase)

@@ -8,6 +8,8 @@ public sealed class MainWindowViewModel
 
     public ObservableCollection<FileCandidate> FileCandidates { get; } = new();
 
+    public ObservableCollection<FileCandidateGroup> FileGroups { get; } = new();
+
     public string DifficultyStatus { get; set; } = "No analysis has been performed yet.";
 
     public string FileStatus { get; set; } = "Found: 0 files · 0 MB";
